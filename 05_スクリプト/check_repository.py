@@ -1,5 +1,7 @@
 """Check template structure and quality contract. Python >= 3.10; no dependencies."""
 import json
+import os
+import stat
 from pathlib import Path
 import sys
 
@@ -7,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_CHECKS = ("setup", "build", "lint", "typecheck", "sast",
                    "secret_scan", "dependency_scan", "test", "coverage")
 ALLOW_NA = {"setup", "build", "typecheck"}
+APP_DIRS = ("06_ソースコード", "07_テストコード")
 REQUIRED_PATHS = (
     "README.md", "AGENTS.md", "CLAUDE.md",
     "01_ドキュメント/00_開発標準・管理ルール/development-standard.md",
@@ -77,7 +80,59 @@ def validate_config(cfg):
             errors.append(f"{name}: no actual command configured")
     return errors
 
-def check_structure(root):
+# Only documentation and the shipped infrastructure may precede application checks.
+TEMPLATE_FILES = {
+    ".gitattributes", ".gitignore", "VERSION", ".githooks/pre-push",
+    ".github/CODEOWNERS", ".github/CODEOWNERS.example", ".github/workflows/quality.yml",
+    "04_設定/quality.json",
+    "05_スクリプト/check_repository.py", "05_スクリプト/run_quality.py",
+    "05_スクリプト/test_quality_harness.py",
+}
+DOCUMENT_TYPES = {".md", ".rst", ".adoc", ".csv", ".pdf", ".png", ".jpg", ".jpeg"}
+
+
+def fail_walk(error):
+    raise error
+
+
+def is_link(path):
+    info = path.lstat()
+    # Windows junctions are reparse points even on Python versions without is_junction().
+    return stat.S_ISLNK(info.st_mode) or bool(
+        os.name == "nt" and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def check_template_files(root):
+    errors = []
+    for folder, dirs, files in os.walk(root, onerror=fail_walk):
+        relative = Path(folder).relative_to(root)
+        if not relative.parts:
+            dirs[:] = [name for name in dirs if name != ".git"]
+            files = [name for name in files if name != ".git"]  # linked worktree
+        for name in list(dirs):
+            if is_link(Path(folder) / name):
+                errors.append(f"linked directory in template mode: {relative / name}")
+                dirs.remove(name)
+        for name in files:
+            path = relative / name
+            if is_link(root / path):
+                errors.append(f"linked file in template mode: {path}")
+                continue
+            if path.parts[0] in APP_DIRS:
+                if path.parts[1:] == ("README.md",):
+                    continue
+            elif path.as_posix() in TEMPLATE_FILES or path.suffix.lower() in DOCUMENT_TYPES:
+                continue
+            elif relative.name == "__pycache__" and path.suffix == ".pyc":
+                continue
+            errors.append(f"unexpected file in template mode: {path} (configure active checks first)")
+    return errors
+
+
+def inspect_repository(root):
+    """Return the checked configuration together with any structural or policy errors."""
+    cfg = None
     errors = []
     for relative in REQUIRED_PATHS:
         path = root / relative
@@ -87,19 +142,18 @@ def check_structure(root):
         cfg = load_config(root)
         errors.extend(validate_config(cfg))
         if isinstance(cfg, dict) and cfg.get("mode") == "template":
-            # The initial repository ships no application files in 06_ソースコード and 07_テストコード.
-            # This is a guardrail, not a security boundary; a repository owner
-            # must review layouts and require active mode before implementation.
-            for directory in ("06_ソースコード", "07_テストコード"):
-                for p in (root / directory).rglob("*"):
-                    if p.is_file() and p.relative_to(root).as_posix() != f"{directory}/README.md":
-                        errors.append(f"application/test file in template mode: {p.relative_to(root)}")
+            errors.extend(check_template_files(root))
         agents = root / "AGENTS.md"
         if agents.is_file() and len(agents.read_text(encoding="utf-8").splitlines()) >= 200:
             errors.append("AGENTS.md reached 200 lines; move detailed instructions out")
     except (OSError, ValueError) as exc:
         errors.append(f"config or guide read error: {exc}")
-    return errors
+    return cfg, errors
+
+
+def check_structure(root):
+    return inspect_repository(root)[1]
+
 
 if __name__ == "__main__":
     errors = check_structure(ROOT)

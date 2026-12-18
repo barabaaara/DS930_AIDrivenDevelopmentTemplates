@@ -54,6 +54,38 @@ class QualityHarnessTests(unittest.TestCase):
         (self.root / "07_テストコード/example_test.py").write_text("fixture", encoding="utf-8")
         self.assertTrue(check_structure(self.root))
 
+    def test_checks_run_from_one_validated_snapshot(self):
+        self.activate()
+        with patch("json.loads", return_value=self.cfg) as read, \
+                patch("run_quality.subprocess.run", return_value=CompletedProcess([], 0)) as command:
+            self.assertEqual(execute(self.root, ci=True), 0)
+            read.assert_called_once()
+            self.assertEqual(command.call_count, len(REQUIRED_CHECKS))
+
+    def test_template_checks_all_locations(self):
+        for name in ("src/app.py", "tests/test_sample.py", "client/package.json",
+                     "MyApp.sln", "nested/CMakeLists.txt", "Dockerfile", "05_スクリプト/other.py"):
+            with self.subTest(name=name):
+                target = self.root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("fixture", encoding="utf-8")
+                try:
+                    self.assertEqual(execute(self.root, ci=True), 1)
+                finally:
+                    target.unlink()
+
+    def test_template_accepts_documentation(self):
+        (self.root / "memo.md").write_text("draft", encoding="utf-8")
+        self.assertEqual(execute(self.root, ci=True), 0)
+
+    def test_active_accepts_other_layout_and_runs_checks(self):
+        self.activate()
+        (self.root / "src").mkdir()
+        (self.root / "src/app.py").write_text("fixture", encoding="utf-8")
+        with patch("run_quality.subprocess.run", return_value=CompletedProcess([], 0)) as mock:
+            self.assertEqual(execute(self.root, ci=True), 0)
+            self.assertEqual(mock.call_count, len(REQUIRED_CHECKS))
+
     def test_active_empty_rejected(self):
         self.cfg["mode"] = "active"
         self.save()
