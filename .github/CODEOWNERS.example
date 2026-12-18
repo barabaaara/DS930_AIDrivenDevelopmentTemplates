@@ -1,0 +1,9 @@
+# 実際の権限者に置き換え .github/CODEOWNERS に改名する。例はそのまま有効化しない。
+# * @YOUR_ORG/maintainers
+# /07_テストコード/ @YOUR_ORG/qa
+# /01_ドキュメント/05_テスト/ @YOUR_ORG/qa
+# /AGENTS.md @YOUR_ORG/maintainers
+# /01_ドキュメント/00_開発標準・管理ルール/ @YOUR_ORG/maintainers
+# /04_設定/ @YOUR_ORG/maintainers
+# /05_スクリプト/ @YOUR_ORG/maintainers
+# /.github/ @YOUR_ORG/maintainers
