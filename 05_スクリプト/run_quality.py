@@ -2,15 +2,14 @@
 import argparse
 import subprocess
 import sys
-from check_repository import ROOT, REQUIRED_CHECKS, check_structure, load_config
+from check_repository import ROOT, REQUIRED_CHECKS, inspect_repository
 
 def execute(root=ROOT, ci=False):
-    errors = check_structure(root)
+    cfg, errors = inspect_repository(root)
     if errors:
         for error in errors:
             print("ERROR:", error)
         return 1
-    cfg = load_config(root)
     if cfg["mode"] == "template":
         print("TEMPLATE ONLY: no application checks executed. Release not approved.")
         return 0 if ci else 2
